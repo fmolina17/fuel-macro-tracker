@@ -337,7 +337,8 @@ function renderToday() {
       ${macroCard('Fat', t.f, T.f, 'var(--fat)')}
     </div>
 
-    <div class="total-strip num">Day total <b>${fmt(t.cal)} kcal</b> · <span class="c-p">${r0(t.p)}p</span> · <span class="c-c">${r0(t.c)}c</span> · <span class="c-f">${r0(t.f)}f</span>${t.drinks ? ` · 🍺 ${t.drinks}` : ''}</div>
+    <div class="total-strip num"><span class="tot-text">Day total <b>${fmt(t.cal)} kcal</b> · <span class="c-p">${r0(t.p)}p</span> · <span class="c-c">${r0(t.c)}c</span> · <span class="c-f">${r0(t.f)}f</span>${t.drinks ? ` · 🍺 ${t.drinks}` : ''}</span>
+      ${dayEntries(k).length ? `<button class="clear-btn" id="clear-day">Clear</button>` : ''}</div>
 
     <div class="card quick">
       <div class="card-title">⚡ One-tap add <small>favorites & most used</small></div>
@@ -366,6 +367,7 @@ function renderToday() {
     const sh = t.closest('[data-shift]'); if (sh) { ui.day = addDays(ui.day, +sh.dataset.shift); haptic(); return render(); }
     const qf = t.closest('[data-qf]'); if (qf) { const f = S.foods.find(x => x.id === qf.dataset.qf); qf.animate([{ transform: 'scale(1)' }, { transform: 'scale(.92)' }, { transform: 'scale(1)' }], { duration: 250 }); return logFood(f, 1, mealForNow()); }
     if (t.closest('#build')) return openBuilder(mealForNow());
+    if (t.closest('#clear-day')) return clearDay(k);
     if (t.closest('#qcustom')) return openCustom(mealForNow());
     const bz = t.closest('[data-beer]'); if (bz) { bz.animate([{ transform: 'scale(1)' }, { transform: 'scale(.92)' }, { transform: 'scale(1)' }], { duration: 250 }); return logBeer(+bz.dataset.beer); }
     if (t.closest('#beer-undo')) return undoBeer();
@@ -515,6 +517,13 @@ function bindSwipe() {
       else { el.style.transform = ''; el.style.opacity = ''; if (Math.abs(dx) > 5) { el.dataset.swiped = '1'; setTimeout(() => delete el.dataset.swiped, 50); } }
     });
   });
+}
+// Clear every food and drink logged on a day, with Undo in case of a mis-tap.
+function clearDay(k) {
+  const removed = dayEntries(k); if (!removed.length) return;
+  const kcal = removed.reduce((a, e) => a + e.cal, 0);
+  delete S.log[k]; save(); haptic(20); render();
+  toast(`Cleared ${removed.length} item${removed.length === 1 ? '' : 's'} · ${fmt(kcal)} kcal`, 'Undo', () => { S.log[k] = removed; save(); render(); });
 }
 function deleteEntry(id) {
   const k = ui.day, arr = dayEntries(k), i = arr.findIndex(e => e.id === id);

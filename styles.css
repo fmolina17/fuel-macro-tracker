@@ -412,3 +412,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .nights i { width: 16px; border-radius: 8px; background: var(--beer); }
 .nights span { font-size: 11px; font-weight: 800; min-height: 13px; }
 .nights small { font-size: 10px; color: var(--text-3); font-weight: 700; }
+.total-strip { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.total-strip .tot-text { flex: 1; }
+.clear-btn { flex: none; padding: 7px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.clear-btn:active { transform: scale(.94); }
