@@ -162,7 +162,30 @@ const mealForNow = () => { const h = new Date().getHours(); return (MEALS.find(m
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (_) { S = null; }
 if (!S || !S.v) S = defaultState();
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full'); } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full'); } queueSync(); };
+
+// ---------------------------------------------------------------- Google Sheet sync
+// Sends a snapshot to the user's Apps Script web app, which rewrites the "Fuel Log" tab.
+// The Daily Macros widget reads that tab.
+let syncTimer;
+function queueSync(delay = 1500) {
+  if (!S || !S.settings || !S.settings.syncUrl) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, delay);
+}
+async function syncNow() {
+  const url = S.settings.syncUrl; if (!url) return false;
+  const today = todayKey();
+  const days = Object.keys(S.log).filter(k => S.log[k].length || k === today).sort().reverse().slice(0, 45)
+    .map(k => { const t = totals(k); return { date: k, cal: t.cal, p: t.p, c: t.c, f: t.f, drinks: t.drinks, alc: t.alc }; });
+  if (!days.length || days[0].date !== today) days.unshift({ date: today, cal: 0, p: 0, c: 0, f: 0, drinks: 0, alc: 0 });
+  const items = dayEntries(today).slice().sort((a, b) => a.time.localeCompare(b.time)).map(e => ({ time: e.time, meal: e.meal, name: e.name, cal: e.cal, p: e.p, c: e.c, f: e.f }));
+  const body = JSON.stringify({ today, targets: S.targets, days, items });
+  try {
+    await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+    S.settings.lastSync = Date.now(); localStorage.setItem(KEY, JSON.stringify(S));
+    return true;
+  } catch (_) { return false; }
+}
 save();
 
 const ui = { tab: 'today', day: todayKey(), foodCat: 'All', foodQuery: '', histRange: 7 };
@@ -928,6 +951,13 @@ function renderSettings() {
     </div>
 
     <div class="card">
+      <div class="card-title">📊 Google Sheet sync <small>${st.syncUrl ? (st.lastSync ? 'last sent ' + new Date(st.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'on') : 'off'}</small></div>
+      <p class="muted" style="margin-top:0">Sends your totals to the "Fuel Log" tab of your Macros Calculator sheet after each change, so your Daily Macros widget can show them. Paste the Apps Script web app link here.</p>
+      <input class="input" id="sync-url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(st.syncUrl || '')}">
+      <div class="btn-row"><button class="btn ghost" id="sync-now">🔄 Sync now</button><a class="btn ghost" href="https://github.com/fmolina17/fuel-macro-tracker/blob/main/SHEET-SYNC.md" target="_blank" rel="noopener" style="text-decoration:none">How to set up</a></div>
+    </div>
+
+    <div class="card">
       <div class="card-title">Your data</div>
       <p class="muted" style="margin-top:0">Everything is stored privately on this phone. Export a backup now and then, or use it to move to a new phone.</p>
       <div class="btn-row" style="margin-top:0"><button class="btn ghost" id="exp-csv">⬇️ Log as CSV</button><button class="btn ghost" id="exp-json">💾 Backup</button></div>
@@ -945,11 +975,13 @@ function renderSettings() {
     const k = e.target.dataset.t;
     if (k) { const v = parseFloat(e.target.value); if (v >= 0) { S.targets[k] = v; save(); const km = S.targets.p * 4 + S.targets.c * 4 + S.targets.f * 9; $('#tchk').textContent = `Your macros add up to ${fmt(km)} kcal${Math.abs(km - S.targets.cal) > 60 ? `, ${km > S.targets.cal ? 'above' : 'below'} your ${fmt(S.targets.cal)} kcal target. Totally fine, just so you know.` : ' ✓'}`; } }
     if (e.target.id === 'nm') { st.name = e.target.value.trim(); save(); }
+    if (e.target.id === 'sync-url') { const v = e.target.value.trim(); st.syncUrl = /^https:\/\/script\.google(usercontent)?\.com\//.test(v) ? v : ''; save(); }
   };
   view.onchange = e => { if (e.target.id === 'hap') { st.haptics = e.target.checked; save(); } };
   view.onclick = e => {
     const m = e.target.closest('#mode [data-v]'); if (m) { st.mode = m.dataset.v; save(); applyTheme(); $$('#mode button').forEach(b => b.classList.toggle('on', b === m)); }
     const t = e.target.closest('#themes [data-v]'); if (t) { st.theme = t.dataset.v; save(); applyTheme(); haptic(); $$('#themes .swatch').forEach(b => b.classList.toggle('on', b === t)); }
+    if (e.target.closest('#sync-now')) { if (!st.syncUrl) return toast('Paste your Apps Script link first'); syncNow().then(ok => { toast(ok ? 'Sent to your sheet' : 'Could not reach your sheet'); if (ok) render(); }); }
     if (e.target.closest('#exp-csv')) exportCSV();
     if (e.target.closest('#exp-json')) download(`fuel-backup-${todayKey()}.json`, JSON.stringify(S, null, 1), 'application/json');
     if (e.target.closest('#imp')) $('#impf').click();
@@ -1009,6 +1041,8 @@ function celebrate(msg) {
 let lastDay = todayKey();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && todayKey() !== lastDay) { if (ui.day === lastDay) ui.day = todayKey(); lastDay = todayKey(); render(); } });
 render();
+queueSync(500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) queueSync(500); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
